@@ -44,6 +44,10 @@ RUN chmod 755 /cve_patch_npm.sh && \
 # Revert this commit if custom region maps are needed.
 RUN rm -rf /usr/share/wazuh-dashboard/plugins/customImportMapDashboards
 
+# DuploCloud: built-in alerts pattern is security-alerts-* (see the script)
+COPY config/default_alerts_pattern.sh /
+RUN bash /default_alerts_pattern.sh && rm /default_alerts_pattern.sh
+
 # DuploCloud: custom branding icons
 COPY assets /tmp/assets
 RUN cp -f /tmp/assets/*.svg /usr/share/wazuh-dashboard/src/core/server/core_app/assets/ && \
