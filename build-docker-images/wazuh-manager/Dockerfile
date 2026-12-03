@@ -14,7 +14,14 @@ ARG WAZUH_FILEBEAT_MODULE
 ARG S6_VERSION="v2.2.0.3"
 ARG TARGETARCH
 
-RUN yum install curl-minimal xz gnupg tar gzip openssl findutils procps net-tools -y &&\
+# Pin the wazuh user/group to 999 (same as 4.11.1 and earlier images) before
+# installing anything else. net-tools pulls in systemd, which would otherwise
+# take GID 999 and push wazuh to 998, so an upgraded manager could no longer
+# read /var/ossec data on host volumes that is owned by 999.
+RUN yum install shadow-utils -y && \
+    groupadd -r -g 999 wazuh && \
+    useradd -r -u 999 -g wazuh -d /var/ossec -s /sbin/nologin -c "Wazuh" wazuh && \
+    yum install curl-minimal xz gnupg tar gzip openssl findutils procps net-tools -y && \
     yum clean all
 
 COPY config/check_repository.sh /
