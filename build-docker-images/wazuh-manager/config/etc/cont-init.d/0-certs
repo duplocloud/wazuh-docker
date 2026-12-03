@@ -1,0 +1,55 @@
+#!/usr/bin/with-contenv bash
+# DuploCloud: TLS certificates for filebeat -> indexer (and for the whole stack).
+#
+# Shared mode (recommended, used by the Duplo SIEM template): the host folder
+# /data/wazuh-certs is mounted at WAZUH_CERTS_DIR (/wazuh-certs). The manager
+# runs as root, so it creates one CA per deployment there on first start; the
+# indexer and dashboard mount their own subfolder and wait for it. Existing
+# certificates are reused on restarts and upgrades.
+#
+# Without that mount the manager makes its own self-signed certificate so it
+# still starts (filebeat must then keep FILEBEAT_SSL_VERIFICATION_MODE=none).
+# Set WAZUH_REQUIRE_SHARED_CERTS=true to refuse to start instead.
+# Certificates already placed at SSL_CERTIFICATE / SSL_KEY are always kept.
+
+SHARED="${WAZUH_CERTS_DIR:-/wazuh-certs}"
+CA="${SSL_CERTIFICATE_AUTHORITIES:-/etc/ssl/root-ca.pem}"
+CERT="${SSL_CERTIFICATE:-/etc/ssl/filebeat.pem}"
+KEY="${SSL_KEY:-/etc/ssl/filebeat.key}"
+log() { echo "certs: $*" >&2; }
+
+install_manager_certs() {  # copy <dir>/{root-ca.pem,filebeat.pem,filebeat.key} to the configured paths
+  mkdir -p "$(dirname "$CA")" "$(dirname "$CERT")" "$(dirname "$KEY")"
+  install -m 0444 "$1/root-ca.pem" "$CA"
+  install -m 0444 "$1/filebeat.pem" "$CERT"
+  install -m 0400 "$1/filebeat.key" "$KEY"
+}
+
+if wazuh-certs.sh mounted "$SHARED"; then
+  if [[ -f "$SHARED/indexer/.complete" && -f "$SHARED/manager/.complete" && -f "$SHARED/dashboard/.complete" ]]; then
+    log "using the deployment's certificates in $SHARED (created $(cat "$SHARED/manager/.complete"))"
+  else
+    log "no certificates in $SHARED yet: creating a new CA and certificates for this deployment"
+    wazuh-certs.sh generate "$SHARED" || { log "ERROR: could not create certificates in $SHARED"; exit 1; }
+  fi
+  install_manager_certs "$SHARED/manager"
+elif [[ "${WAZUH_REQUIRE_SHARED_CERTS:-false}" == "true" ]]; then
+  log "ERROR: WAZUH_REQUIRE_SHARED_CERTS=true but $SHARED is not mounted (add the volume /data/wazuh-certs:$SHARED). Stopping."
+  echo 1 > /var/run/s6/env-stage3/S6_STAGE2_EXITED 2>/dev/null   # container exit code 1
+  /var/run/s6/basedir/bin/halt 2>/dev/null || kill -TERM 1
+  exit 1
+elif [[ -s "$CERT" && -s "$KEY" && -s "$CA" ]]; then
+  log "using the certificates provided at $CERT"
+else
+  # The indexer has its own CA in this mode and rejects a client certificate it
+  # cannot verify, so filebeat connects with TLS + password only: drop the client
+  # certificate settings before 1-config-filebeat reads them. Logins are
+  # password-based anyway (the indexer's clientcert auth domain is disabled).
+  tmp=$(mktemp -d)
+  wazuh-certs.sh generate "$tmp" && install -D -m 0444 "$tmp/manager/root-ca.pem" "$CA"
+  rm -rf "$tmp"
+  rm -f /var/run/s6/container_environment/SSL_CERTIFICATE /var/run/s6/container_environment/SSL_KEY
+  log "WARNING: $SHARED is not mounted, so this container is not sharing a CA with the indexer."
+  log "WARNING: filebeat uses TLS without a client certificate and cannot verify the indexer (keep FILEBEAT_SSL_VERIFICATION_MODE=none)."
+  log "WARNING: for verified TLS mount the same host folder on all three services: /data/wazuh-certs:$SHARED here (see README)."
+fi

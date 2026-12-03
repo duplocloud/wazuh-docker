@@ -3,3 +3,8 @@ single-node/config/wazuh_indexer_ssl_certs/*.key
 multi-node/config/wazuh_indexer_ssl_certs/*.pem
 multi-node/config/wazuh_indexer_ssl_certs/*.key
 *.log
+# DuploCloud: TLS keys and certificates are created per deployment at runtime
+# (wazuh-certs.sh). Never commit them or bake them into images.
+**/wazuh_indexer_ssl_certs/
+*.key
+*-key.pem

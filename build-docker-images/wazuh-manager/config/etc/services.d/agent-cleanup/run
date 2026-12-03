@@ -1,0 +1,47 @@
+#!/usr/bin/with-contenv bash
+# DuploCloud: remove agents that stay disconnected, pending or never_connected.
+#
+# The Duplo compliance service already deletes agents whose host is gone. This
+# covers the rest: an agent whose host still exists but has not talked to the
+# manager for AGENT_CLEANUP_AFTER (a Wazuh duration: 7d, 12h, 30m ...).
+# Until then the dashboard shows it as disconnected / pending / never connected.
+#
+#   AGENT_CLEANUP_AFTER     default 7d; "0" or "off" disables the cleanup
+#   AGENT_CLEANUP_INTERVAL  seconds between runs, default 3600
+#   AGENT_CLEANUP_STATUSES  default disconnected,pending,never_connected
+
+AFTER="${AGENT_CLEANUP_AFTER:-7d}"
+INTERVAL="${AGENT_CLEANUP_INTERVAL:-3600}"
+STATUSES="${AGENT_CLEANUP_STATUSES:-disconnected,pending,never_connected}"
+API="https://127.0.0.1:${API_PORT:-55000}"
+log() { echo "agent-cleanup: $*" >&2; }
+
+if [[ "$AFTER" == "0" || "$AFTER" == "off" ]]; then
+  log "disabled (AGENT_CLEANUP_AFTER=$AFTER)"
+  exec sleep infinity
+fi
+if [[ -z "$API_USERNAME" || -z "$API_PASSWORD" ]]; then
+  log "API_USERNAME/API_PASSWORD not set; cleanup disabled"
+  exec sleep infinity
+fi
+log "removing agents ${STATUSES} for more than ${AFTER}, checking every ${INTERVAL}s"
+
+# Let the manager and its API start first.
+sleep 120
+while true; do
+  token=$(curl -sk --max-time 30 -u "${API_USERNAME}:${API_PASSWORD}" \
+    -X POST "${API}/security/user/authenticate?raw=true")
+  if [[ "$token" == ey* ]]; then
+    resp=$(curl -sk --max-time 120 -H "Authorization: Bearer ${token}" -X DELETE \
+      "${API}/agents?agents_list=all&status=${STATUSES}&older_than=${AFTER}&wait_for_complete=true")
+    removed=$(echo "$resp" | grep -o '"affected_items": *\[[^]]*\]' | grep -o '"[0-9]\{3,\}"' | tr -d '"' | paste -sd, -)
+    if [[ -n "$removed" ]]; then
+      log "removed agents: ${removed}"
+    elif ! echo "$resp" | grep -q '"error": *[01]'; then
+      log "unexpected API response: $(echo "$resp" | head -c 300)"
+    fi
+  else
+    log "Wazuh API not ready yet; retrying next run"
+  fi
+  sleep "$INTERVAL"
+done

@@ -69,11 +69,16 @@ RUN grep -q '"wazuh-alerts-4.x-\*"' /etc/filebeat/wazuh-template.json && \
     sed -i 's/wazuh-alerts-4.x-/security-alerts-4.x-/g' /usr/share/filebeat/module/wazuh/alerts/manifest.yml && \
     sed -i 's/wazuh-archives-4.x-/security-archives-4.x-/g' /usr/share/filebeat/module/wazuh/archives/manifest.yml
 
-# DuploCloud: manager config (single-node conf + local indexer + journald) and baked TLS certs.
+# DuploCloud: manager config (single-node conf + local indexer + journald).
 # Copied before permanent_data.sh so the volume seed also gets the DuploCloud ossec.conf.
 COPY config/wazuh_manager.conf /var/ossec/etc/ossec.conf
 RUN chown root:wazuh /var/ossec/etc/ossec.conf && chmod 640 /var/ossec/etc/ossec.conf
-COPY config/wazuh_indexer_ssl_certs/* /etc/ssl/
+
+# DuploCloud: no TLS certificates in the image. cont-init.d/0-certs creates them
+# per deployment (shared /data/wazuh-certs volume) or per container (fallback).
+COPY config/wazuh-certs.sh /usr/local/bin/wazuh-certs.sh
+RUN chmod 755 /usr/local/bin/wazuh-certs.sh && \
+    rm -f /etc/ssl/root-ca.pem /etc/ssl/filebeat.pem /etc/ssl/filebeat.key
 
 # Prepare permanent data
 # Sync calls are due to https://github.com/docker/docker/issues/9547

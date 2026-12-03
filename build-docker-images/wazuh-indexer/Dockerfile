@@ -44,7 +44,7 @@ ENV USER="wazuh-indexer" \
     NAME="wazuh-indexer" \
     INSTALL_DIR="/usr/share/wazuh-indexer"
 
-RUN yum install curl-minimal shadow-utils findutils hostname -y
+RUN yum install curl-minimal shadow-utils findutils hostname openssl -y
 
 RUN getent group $GROUP || groupadd -r -g 1000 $GROUP
 
@@ -96,10 +96,16 @@ RUN chmod 640 /usr/share/wazuh-indexer/config/opensearch-security/*.yml && \
     ln -s /usr/share/wazuh-indexer/config/opensearch-security /usr/share/wazuh-indexer/opensearch-security && \
     chown -h 1000:1000 /usr/share/wazuh-indexer/opensearch-security
 
-# DuploCloud: baked TLS certs (same as 4.11.1-audit image), 4.14.x config path
-COPY --chown=1000:1000 config/wazuh_indexer_ssl_certs/ /usr/share/wazuh-indexer/config/certs/
-RUN chmod 500 /usr/share/wazuh-indexer/config/certs && \
-    chmod 400 /usr/share/wazuh-indexer/config/certs/*
+# DuploCloud: no TLS certificates in the image (upstream's build-time demo set,
+# including its CA key, is removed too). The entrypoint uses the deployment's
+# certificates from the shared /data/wazuh-certs/indexer volume, or creates
+# its own when nothing is mounted.
+COPY config/wazuh-certs.sh /usr/local/bin/wazuh-certs.sh
+RUN chmod 755 /usr/local/bin/wazuh-certs.sh && \
+    rm -rf /usr/share/wazuh-indexer/config/certs && \
+    mkdir -p /usr/share/wazuh-indexer/config/certs && \
+    chown 1000:1000 /usr/share/wazuh-indexer/config/certs && \
+    chmod 700 /usr/share/wazuh-indexer/config/certs
 
 USER wazuh-indexer
 

@@ -90,4 +90,22 @@ fi
 #  touch "/var/lib/wazuh-indexer/.flag"
 #fi
 
+# DuploCloud: TLS certificates (see wazuh-certs.sh). Shared mode: the host
+# folder /data/wazuh-certs/indexer is mounted here and the manager fills it on
+# first start, so wait for it. Otherwise create this container's own set.
+CERTS_DIR="${OPENSEARCH_PATH_CONF}/certs"
+if wazuh-certs.sh mounted "$CERTS_DIR"; then
+  wazuh-certs.sh wait "$CERTS_DIR" "${WAZUH_CERTS_WAIT_SECONDS:-900}" || exit 1
+  echo "certs: using the deployment's certificates (created $(cat "$CERTS_DIR/.complete"))"
+elif [[ "${WAZUH_REQUIRE_SHARED_CERTS:-false}" == "true" ]]; then
+  echo "certs: ERROR: WAZUH_REQUIRE_SHARED_CERTS=true but $CERTS_DIR is not mounted (add /data/wazuh-certs/indexer:$CERTS_DIR)" >&2
+  exit 1
+elif [[ ! -s "$CERTS_DIR/wazuh.indexer.pem" ]]; then
+  tmp=$(mktemp -d)
+  wazuh-certs.sh generate "$tmp" && cp "$tmp"/indexer/* "$CERTS_DIR"/ && chmod 400 "$CERTS_DIR"/*
+  rm -rf "$tmp"
+  echo "certs: WARNING: $CERTS_DIR is not mounted, so this container made its own self-signed certificates." >&2
+  echo "certs: WARNING: for one CA across indexer, manager and dashboard mount /data/wazuh-certs/indexer:$CERTS_DIR (see README)." >&2
+fi
+
 run_as_other_user_if_needed /usr/share/wazuh-indexer/bin/opensearch <<<"$KEYSTORE_PASSWORD"

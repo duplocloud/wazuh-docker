@@ -84,7 +84,7 @@ ENV PATTERN="" \
     WAZUH_MONITORING_REPLICAS=""
 
 # Update and install dependencies
-RUN yum install shadow-utils -y
+RUN yum install shadow-utils openssl -y
 
 # Create wazuh-dashboard user and group
 RUN getent group $GROUP || groupadd -r -g 1000 $GROUP
@@ -117,12 +117,18 @@ RUN chown -R 1000:1000 /usr/share/wazuh-dashboard/plugins/wazuh/public/assets/cu
 # DuploCloud: health-check logo referenced from wazuh.yml
 RUN cp -f /usr/share/wazuh-dashboard/src/core/server/core_app/assets/customization.logo.healthcheck.svg /usr/share/wazuh-dashboard/plugins/wazuh/public/assets/custom/images/
 
+# DuploCloud: no TLS certificates in the image (see config/wazuh-certs.sh).
+COPY config/wazuh-certs.sh /usr/local/bin/wazuh-certs.sh
+RUN chmod 755 /usr/local/bin/wazuh-certs.sh && \
+    rm -rf /usr/share/wazuh-dashboard/certs && \
+    mkdir -p /usr/share/wazuh-dashboard/certs && \
+    chown 1000:1000 /usr/share/wazuh-dashboard/certs && \
+    chmod 700 /usr/share/wazuh-dashboard/certs
+
 # Set workdir and user
 WORKDIR $INSTALL_DIR
 USER wazuh-dashboard
 
-# DuploCloud: baked TLS certs (same as 4.11.1-ssl image)
-COPY config/wazuh_indexer_ssl_certs/* /usr/share/wazuh-dashboard/certs/
 
 # Services ports
 EXPOSE 443
