@@ -26,9 +26,36 @@ if [[ -z "$API_USERNAME" || -z "$API_PASSWORD" ]]; then
 fi
 log "removing agents ${STATUSES} for more than ${AFTER}, checking every ${INTERVAL}s"
 
+# AFTER in seconds (Wazuh duration: plain seconds or Ns/Nm/Nh/Nd/Nw).
+case "$AFTER" in
+  *w) after_s=$(( ${AFTER%w} * 604800 )) ;;
+  *d) after_s=$(( ${AFTER%d} * 86400 )) ;;
+  *h) after_s=$(( ${AFTER%h} * 3600 )) ;;
+  *m) after_s=$(( ${AFTER%m} * 60 )) ;;
+  *s) after_s=$(( ${AFTER%s} )) ;;
+  *)  after_s=$(( AFTER )) ;;
+esac
+
+# Grace period. When the agent database (/var/ossec/queue) starts empty, e.g. the
+# first start on a new or upgraded deployment, wazuh-db rebuilds the agents from
+# client.keys with a 1970 registration date and status never_connected. Any agent
+# that has not reconnected yet would match older_than at once and be removed.
+# So nothing is removed until AFTER has passed since this database was first seen.
+# The marker lives in the persisted queue volume, so restarts keep the date.
+MARK=/var/ossec/queue/.agent-cleanup-since
+if [[ ! -s "$MARK" ]]; then
+  date +%s > "$MARK"
+  log "new agent database; first cleanup allowed after $(date -u -d "@$(( $(cat "$MARK") + after_s ))" '+%F %T') UTC"
+fi
+
 # Let the manager and its API start first.
 sleep 120
 while true; do
+  since=$(cat "$MARK" 2>/dev/null || echo 0)
+  if (( $(date +%s) < since + after_s )); then
+    sleep "$INTERVAL"
+    continue
+  fi
   token=$(curl -sk --max-time 30 -u "${API_USERNAME}:${API_PASSWORD}" \
     -X POST "${API}/security/user/authenticate?raw=true")
   if [[ "$token" == ey* ]]; then
