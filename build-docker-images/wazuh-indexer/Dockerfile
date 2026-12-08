@@ -44,6 +44,11 @@ ENV USER="wazuh-indexer" \
     NAME="wazuh-indexer" \
     INSTALL_DIR="/usr/share/wazuh-indexer"
 
+# DuploCloud: use the latest Amazon Linux 2023 repository release and upgrade
+# all base packages, so every rebuild picks up the newest OS security fixes
+# (the amazonlinux:2023 base image lags behind the package repository).
+RUN echo latest > /etc/dnf/vars/releasever && dnf upgrade -y && dnf clean all
+
 RUN yum install curl-minimal shadow-utils findutils hostname openssl -y
 
 RUN getent group $GROUP || groupadd -r -g 1000 $GROUP

@@ -14,6 +14,11 @@ ARG WAZUH_FILEBEAT_MODULE
 ARG S6_VERSION="v2.2.0.3"
 ARG TARGETARCH
 
+# DuploCloud: use the latest Amazon Linux 2023 repository release and upgrade
+# all base packages, so every rebuild picks up the newest OS security fixes
+# (the amazonlinux:2023 base image lags behind the package repository).
+RUN echo latest > /etc/dnf/vars/releasever && dnf upgrade -y && dnf clean all
+
 # Pin the wazuh user/group to 999 (same as 4.11.1 and earlier images) before
 # installing anything else. net-tools pulls in systemd, which would otherwise
 # take GID 999 and push wazuh to 998, so an upgraded manager could no longer

@@ -83,6 +83,11 @@ ENV PATTERN="" \
     WAZUH_MONITORING_SHARDS="" \
     WAZUH_MONITORING_REPLICAS=""
 
+# DuploCloud: use the latest Amazon Linux 2023 repository release and upgrade
+# all base packages, so every rebuild picks up the newest OS security fixes
+# (the amazonlinux:2023 base image lags behind the package repository).
+RUN echo latest > /etc/dnf/vars/releasever && dnf upgrade -y && dnf clean all
+
 # Update and install dependencies
 RUN yum install shadow-utils openssl -y
 
