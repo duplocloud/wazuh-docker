@@ -1,0 +1,53 @@
+#!/usr/bin/with-contenv bash
+# DuploCloud: delete old compressed alert/archive files on the manager.
+#
+# Wazuh rotates /var/ossec/logs/alerts and /var/ossec/logs/archives every night
+# into YYYY/Mon/ossec-{alerts,archive}-DD.{json,log}.gz plus a .sum checksum,
+# and never deletes them (monitord's keep_log_days only covers ossec.log). The
+# same alerts are already in the indexer (90-day ISM delete + daily S3
+# snapshots), so these copies only fill the disk.
+#
+# Only rotated *.gz / *.sum files inside the YYYY/Mon folders are removed. The
+# live alerts.json / alerts.log that filebeat reads are never touched.
+#
+#   LOG_RETENTION_DAYS  default 30; "0" or "off" disables the cleanup
+#   LOG_RETENTION_HOUR  UTC hour of the nightly run, default 1 (one run also
+#                       happens 10 minutes after the container starts)
+
+DAYS="${LOG_RETENTION_DAYS:-30}"
+HOUR="${LOG_RETENTION_HOUR:-1}"
+DIRS=(/var/ossec/logs/alerts /var/ossec/logs/archives)
+log() { echo "log-retention: $*" >&2; }
+
+if [[ "$DAYS" == "0" || "$DAYS" == "off" ]]; then
+  log "disabled (LOG_RETENTION_DAYS=$DAYS)"
+  exec sleep infinity
+fi
+if ! [[ "$DAYS" =~ ^[0-9]+$ && "$HOUR" =~ ^[0-9]+$ && "$HOUR" -lt 24 ]]; then
+  log "invalid LOG_RETENTION_DAYS=$DAYS or LOG_RETENTION_HOUR=$HOUR; cleanup disabled"
+  exec sleep infinity
+fi
+log "deleting rotated alert/archive files older than ${DAYS} days, daily at $(printf %02d "$HOUR"):00 UTC"
+
+cleanup() {
+  local d n kb
+  for d in "${DIRS[@]}"; do
+    [[ -d "$d" ]] || continue
+    # mindepth 3 = <dir>/YYYY/Mon/file, so the live files at the top are never matched.
+    n=$(find "$d" -mindepth 3 -maxdepth 3 -type f \( -name '*.gz' -o -name '*.sum' \) \
+          -mmin +$(( DAYS * 1440 )) -print -delete | wc -l)
+    # Drop month/year folders left empty.
+    find "$d" -mindepth 1 -maxdepth 2 -type d -empty -delete
+    kb=$(du -sk "$d" | cut -f1)
+    log "$d: deleted ${n} files, $(( kb / 1024 )) MB left"
+  done
+}
+
+sleep 600
+while true; do
+  cleanup
+  now=$(date +%s)
+  next=$(date -u -d "today $(printf %02d "$HOUR"):00" +%s)
+  (( next <= now )) && next=$(( next + 86400 ))
+  sleep $(( next - now ))
+done
