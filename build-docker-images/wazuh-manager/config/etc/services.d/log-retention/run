@@ -11,8 +11,7 @@
 # live alerts.json / alerts.log that filebeat reads are never touched.
 #
 #   LOG_RETENTION_DAYS  default 30; "0" or "off" disables the cleanup
-#   LOG_RETENTION_HOUR  UTC hour of the nightly run, default 1 (one run also
-#                       happens 10 minutes after the container starts)
+#   LOG_RETENTION_HOUR  UTC hour of the nightly run, default 1
 
 DAYS="${LOG_RETENTION_DAYS:-30}"
 HOUR="${LOG_RETENTION_HOUR:-1}"
@@ -43,11 +42,10 @@ cleanup() {
   done
 }
 
-sleep 600
 while true; do
-  cleanup
   now=$(date +%s)
   next=$(date -u -d "today $(printf %02d "$HOUR"):00" +%s)
   (( next <= now )) && next=$(( next + 86400 ))
   sleep $(( next - now ))
+  cleanup
 done
